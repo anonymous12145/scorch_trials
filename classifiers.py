@@ -57,16 +57,14 @@ def euclideanDistance(a, b):
     Q1: the straight-line distance between two examples (lists of numbers
     of the same length): sqrt((a1 - b1)^2 + (a2 - b2)^2 + ...).
     """
-    "*** YOUR CODE HERE ***"
-    util.raiseNotDefined()
+    return math.sqrt(sum((x - y) ** 2 for x, y in zip(a, b)))
 
 
 def manhattanDistance(a, b):
     """
     Q1: the sum of the absolute differences: |a1 - b1| + |a2 - b2| + ...
     """
-    "*** YOUR CODE HERE ***"
-    util.raiseNotDefined()
+    return float(sum(abs(x - y) for x, y in zip(a, b)))
 
 
 class MinMaxScaler:
@@ -90,16 +88,23 @@ class MinMaxScaler:
         self.mins and self.maxs (two lists, one number per feature).
         Returns self, so that you can write MinMaxScaler().fit(data).
         """
-        "*** YOUR CODE HERE ***"
-        util.raiseNotDefined()
+        self.mins = [min(col) for col in zip(*data)]
+        self.maxs = [max(col) for col in zip(*data)]
+        return self
 
     def transform(self, data):
         """
         Returns a NEW list of scaled examples (lists of floats). The data
         passed in must not change.
         """
-        "*** YOUR CODE HERE ***"
-        util.raiseNotDefined()
+        ranges = [hi - lo for lo, hi in zip(self.mins, self.maxs)]
+        return [
+            [
+                0.0 if r == 0 else (x - lo) / float(r)
+                for x, lo, r in zip(row, self.mins, ranges)
+            ]
+            for row in data
+        ]
 
 
 # ----------------------------------------------------------------------
@@ -120,8 +125,9 @@ class KNNClassifier:
         k-NN is a lazy learner: training only stores the examples. Keep them
         in their original order: training example i is data[i], labels[i].
         """
-        "*** YOUR CODE HERE ***"
-        util.raiseNotDefined()
+        self.trainData = [list(row) for row in data]
+        self.trainLabels = list(labels)
+        self.labels = sorted(set(labels))
 
     def neighbours(self, datum):
         """
@@ -130,8 +136,12 @@ class KNNClassifier:
         are at the same distance, the one with the smaller index comes first.
         You may assume that 1 <= k <= the number of training examples.
         """
-        "*** YOUR CODE HERE ***"
-        util.raiseNotDefined()
+        scored = [
+            (self.distance(datum, example), idx)
+            for idx, example in enumerate(self.trainData)
+        ]
+        scored.sort()
+        return [idx for _, idx in scored[:self.k]]
 
     def classify(self, datum):
         """
@@ -140,8 +150,13 @@ class KNNClassifier:
         nearest neighbour is closest, i.e. the tied label that appears FIRST
         in the list returned by neighbours.
         """
-        "*** YOUR CODE HERE ***"
-        util.raiseNotDefined()
+        counts = {}
+        for idx in self.neighbours(datum):
+            label = self.trainLabels[idx]
+            counts[label] = counts.get(label, 0) + 1
+        # dict preserves first-seen order from neighbours(), and max() returns
+        # the first key achieving the highest count.
+        return max(counts, key=counts.get)
 
     def classifyAll(self, data):
         return [self.classify(d) for d in data]
@@ -175,16 +190,48 @@ class NaiveBayesClassifier:
         Count DOCUMENTS, not occurrences: a token that occurs three times in
         one document counts once for that document.
         """
-        "*** YOUR CODE HERE ***"
-        util.raiseNotDefined()
+        self.labels = sorted(set(labels))
+        self.vocabulary = set()
+        self.numDocs = len(documents)
+        self.docCounts = {label: 0 for label in self.labels}
+        self.tokenDocCounts = {label: {} for label in self.labels}
+
+        for doc, label in zip(documents, labels):
+            self.docCounts[label] += 1
+            uniqueTokens = set(doc)
+            self.vocabulary.update(uniqueTokens)
+            labelTokens = self.tokenDocCounts[label]
+            for token in uniqueTokens:
+                labelTokens[token] = labelTokens.get(token, 0) + 1
+
+        self._buildLogCache()
+
+    def _buildLogCache(self):
+        """
+        Precomputes log P(c) + sum_w log(1 - P(w | c)) and per-token presence
+        corrections log P(w | c) - log(1 - P(w | c)) for fast classification.
+        """
+        self._cachedSmoothing = self.smoothing
+        self._baseLogProb = {}
+        self._presentDelta = {}
+
+        for label in self.labels:
+            base = math.log(self.prior(label))
+            deltas = {}
+            for token in self.vocabulary:
+                p = self.likelihood(token, label)
+                logAbsent = math.log(1.0 - p)
+                base += logAbsent
+                deltas[token] = math.log(p) - logAbsent
+            self._baseLogProb[label] = base
+            self._presentDelta[label] = deltas
 
     def prior(self, label):
         """
         Q3: P(label) = (number of training documents with this label)
                        / (number of training documents)
         """
-        "*** YOUR CODE HERE ***"
-        util.raiseNotDefined()
+        return self.docCounts.get(label, 0) / float(self.numDocs)
 
     def likelihood(self, token, label):
         """
@@ -203,8 +250,8 @@ class NaiveBayesClassifier:
         (count + 1) / (emails in class + 2) of the lecture).
         You only need to handle tokens that are in the vocabulary.
         """
-        "*** YOUR CODE HERE ***"
-        util.raiseNotDefined()
+        count = self.tokenDocCounts[label].get(token, 0)
+        return (count + self.smoothing) / float(self.docCounts[label] + 2.0 * self.smoothing)
 
     # Q4 ---------------------------------------------------------------
     def logJointProbabilities(self, document):
@@ -223,16 +270,24 @@ class NaiveBayesClassifier:
         |vocabulary| probabilities is 0.0 in floating point for a large
         vocabulary (underflow).
         """
-        "*** YOUR CODE HERE ***"
-        util.raiseNotDefined()
+        if self._cachedSmoothing != self.smoothing:
+            self._buildLogCache()
+
+        present = set(document) & self.vocabulary
+        return {
+            label: self._baseLogProb[label] + sum(
+                self._presentDelta[label][token] for token in present
+            )
+            for label in self.labels
+        }
 
     def classify(self, document):
         """
         Q4: the label with the highest log joint probability (ties: the first
         of them in self.labels).
         """
-        "*** YOUR CODE HERE ***"
-        util.raiseNotDefined()
+        logJoint = self.logJointProbabilities(document)
+        return max(self.labels, key=lambda label: logJoint[label])
 
     def posteriors(self, document):
         """
@@ -240,8 +295,12 @@ class NaiveBayesClassifier:
         Compute them from the log joint probabilities without underflow:
         util.logSumExp will help.
         """
-        "*** YOUR CODE HERE ***"
-        util.raiseNotDefined()
+        logJoint = self.logJointProbabilities(document)
+        logTotal = util.logSumExp(list(logJoint.values()))
+        return {
+            label: math.exp(logJoint[label] - logTotal)
+            for label in self.labels
+        }
 
     def classifyAll(self, documents):
         return [self.classify(d) for d in documents]
